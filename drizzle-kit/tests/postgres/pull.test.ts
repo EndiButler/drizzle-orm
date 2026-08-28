@@ -1624,15 +1624,24 @@ test('introspect partitioned tables', async () => {
 			unitsales       int
 		) PARTITION BY RANGE (logdate);
 	`);
+	await db.query(`
+		CREATE TABLE measurement_y2026m01 PARTITION OF measurement
+			FOR VALUES FROM ('2026-01-01') TO ('2026-02-01');
+	`);
 
 	const { tables } = await fromDatabase(db);
 
+	// the leaf partition is storage of its parent, not a table of its own
 	expect(tables).toStrictEqual([
 		{
 			name: 'measurement',
 			schema: 'public',
 			entityType: 'tables',
 			isRlsEnabled: false,
+			partitionBy: {
+				strategy: 'RANGE',
+				columns: [{ value: 'logdate', isExpression: false }],
+			},
 		} satisfies (typeof tables)[number],
 	]);
 });
@@ -1752,6 +1761,7 @@ test('introspect view with table filter', async () => {
 			schema: 'public',
 			name: 'table1',
 			isRlsEnabled: false,
+			partitionBy: null,
 		},
 	];
 	expect(tables).toStrictEqual(expectedTables);
@@ -1833,6 +1843,7 @@ test.skipIf(Date.now() < +new Date('2026-07-01'))('introspect sequences with tab
 			schema: 'public',
 			name: 'table1',
 			isRlsEnabled: false,
+			partitionBy: null,
 		},
 	]);
 	expect(sequences).toBe([
@@ -2024,6 +2035,7 @@ test('introspect enum within schema', async () => {
 			schema: 'public',
 			name: 'table1',
 			isRlsEnabled: false,
+			partitionBy: null,
 		},
 	]);
 	expect(enums).toStrictEqual([]);
@@ -2204,6 +2216,7 @@ test('pull after migrate with custom migrations table #1', async () => {
 		{
 			entityType: 'tables',
 			isRlsEnabled: false,
+			partitionBy: null,
 			name: 'users',
 			schema: 'drizzle',
 		},
@@ -2259,6 +2272,7 @@ test('pull after migrate with custom migrations table #2', async () => {
 		{
 			entityType: 'tables',
 			isRlsEnabled: false,
+			partitionBy: null,
 			name: 'users',
 			schema: 'public',
 		},
@@ -2324,12 +2338,14 @@ test('pull after migrate with custom migrations table #3', async () => {
 		{
 			entityType: 'tables',
 			isRlsEnabled: false,
+			partitionBy: null,
 			name: 'users',
 			schema: 'custom',
 		},
 		{
 			entityType: 'tables',
 			isRlsEnabled: false,
+			partitionBy: null,
 			name: 'users',
 			schema: 'public',
 		},
@@ -2809,6 +2825,7 @@ test('non-admin', async () => {
 			schema: 'public',
 			name: 'users',
 			isRlsEnabled: false,
+			partitionBy: null,
 		},
 	]);
 });

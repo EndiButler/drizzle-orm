@@ -5,7 +5,19 @@ import { defaultNameForPK, defaultNameForUnique } from './grammar';
 export const createDDL = () => {
 	return create({
 		schemas: {},
-		tables: { schema: 'required', isRlsEnabled: 'boolean' },
+		tables: {
+			schema: 'required',
+			isRlsEnabled: 'boolean',
+			partitionBy: {
+				strategy: ['RANGE', 'LIST', 'HASH'],
+				columns: [
+					{
+						value: 'string',
+						isExpression: 'boolean',
+					},
+				],
+			},
+		},
 		enums: {
 			schema: 'required',
 			values: 'string[]',
@@ -178,6 +190,7 @@ export type UniqueConstraint = PostgresEntities['uniques'];
 export type CheckConstraint = PostgresEntities['checks'];
 export type Policy = PostgresEntities['policies'];
 export type View = PostgresEntities['views'];
+export type PartitionBy = PostgresEntities['tables']['partitionBy'];
 
 export type ViewColumn = {
 	schema: string;
@@ -201,6 +214,7 @@ export type Table = {
 	checks: CheckConstraint[];
 	policies: Policy[];
 	isRlsEnabled: boolean;
+	partitionBy: PartitionBy;
 };
 
 export type InterimColumn = Omit<Column, 'primaryKey'> & {
@@ -345,6 +359,28 @@ interface PgVectorIndexNoOp {
 	method: string;
 }
 
+interface PartitionByDuplicate {
+	type: 'partition_by_duplicate';
+	schema: string;
+	table: string;
+}
+
+interface PartitionKeyNotInPrimaryKey {
+	type: 'partition_key_not_in_primary_key';
+	schema: string;
+	table: string;
+	constraint: string;
+	constraintType: 'primary key' | 'unique';
+	missing: string[];
+}
+
+interface PartitionKeyColumnMissing {
+	type: 'partition_key_column_missing';
+	schema: string;
+	table: string;
+	column: string;
+}
+
 interface PolicyDuplicate {
 	type: 'policy_duplicate';
 	schema: string;
@@ -382,6 +418,9 @@ export type SchemaError =
 	| PgVectorIndexNoOp
 	| RoleDuplicate
 	| PolicyDuplicate
+	| PartitionByDuplicate
+	| PartitionKeyNotInPrimaryKey
+	| PartitionKeyColumnMissing
 	| PrivilegeDuplicate;
 
 interface PolicyNotLinked {
@@ -595,6 +634,45 @@ export const interimToDDL = (
 				type: 'view_name_duplicate',
 				schema: it.schema,
 				name: it.name,
+			});
+		}
+	}
+
+	for (const table of ddl.tables.list()) {
+		const partitionBy = table.partitionBy;
+		if (!partitionBy) continue;
+
+		const filter = { schema: table.schema, table: table.name } as const;
+		const keyColumns = partitionBy.columns.filter((it) => !it.isExpression).map((it) => it.value);
+
+		for (const column of keyColumns) {
+			if (ddl.columns.one({ ...filter, name: column })) continue;
+			errors.push({
+				type: 'partition_key_column_missing',
+				schema: table.schema,
+				table: table.name,
+				column,
+			});
+		}
+
+		// PostgreSQL requires every unique/primary key of a partitioned table to contain the
+		// full partition key, otherwise `CREATE TABLE` fails at runtime with 0A000.
+		const constraints = [
+			...ddl.pks.list(filter).map((it) => ({ it, type: 'primary key' as const })),
+			...ddl.uniques.list(filter).map((it) => ({ it, type: 'unique' as const })),
+		];
+
+		for (const { it, type } of constraints) {
+			const missing = keyColumns.filter((column) => !it.columns.includes(column));
+			if (missing.length === 0 && keyColumns.length === partitionBy.columns.length) continue;
+
+			errors.push({
+				type: 'partition_key_not_in_primary_key',
+				schema: table.schema,
+				table: table.name,
+				constraint: it.name,
+				constraintType: type,
+				missing: partitionBy.columns.length === keyColumns.length ? missing : partitionBy.columns.map((c) => c.value),
 			});
 		}
 	}

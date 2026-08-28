@@ -937,6 +937,21 @@ export const ddlDiff = async (
 		},
 	);
 
+	// A partitioning change is not expressible as an ALTER in PostgreSQL - the table has to be
+	// recreated. Handled here so the change can never be silently dropped from the migration.
+	const partitionAlters = alters.filter((it) => it.entityType === 'tables').filter((it) => it.partitionBy);
+
+	const jsonRecreatePartitionedTables = partitionAlters.map((it) => {
+		const from = ddl1.tables.one({ schema: it.schema, name: it.name })!;
+		const to = ddl2.tables.one({ schema: it.schema, name: it.name })!;
+
+		return prepareStatement('recreate_partitioned_table', {
+			from: tableFromDDL(from, ddl1),
+			to: tableFromDDL(to, ddl2),
+			key: `"${it.schema}"."${it.name}"`,
+		});
+	});
+
 	// explicit rls alters
 	const rlsAlters = alters.filter((it) => it.entityType === 'tables').filter((it) => it.isRlsEnabled);
 
@@ -1235,6 +1250,7 @@ export const ddlDiff = async (
 	jsonStatements.push(...jsonDropFKs);
 
 	jsonStatements.push(...jsonDropTables);
+	jsonStatements.push(...jsonRecreatePartitionedTables);
 	jsonStatements.push(...jsonAlterRlsStatements);
 	jsonStatements.push(...jsonSetTableSchemas);
 	jsonStatements.push(...jsonRenameColumnsStatements);

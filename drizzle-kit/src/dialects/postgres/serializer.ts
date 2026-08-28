@@ -160,6 +160,7 @@ export function generateLatestSnapshot(
 					name: table.name,
 					schema: table.schema,
 					isRlsEnabled: table.isRlsEnabled,
+					partitionBy: table.partitionBy,
 				});
 				for (const column of table.columns) {
 					ddl.columns.push(column);
@@ -184,6 +185,14 @@ export function generateLatestSnapshot(
 				}
 
 				break;
+			case 'recreate_partitioned_table': {
+				// the table keeps its name and contents, only the partitioning declaration changes
+				ddl.tables.update({
+					where: { schema: statement.to.schema, name: statement.to.name },
+					set: { partitionBy: statement.to.partitionBy },
+				});
+				break;
+			}
 			case 'drop_table': {
 				const table = statement.table;
 

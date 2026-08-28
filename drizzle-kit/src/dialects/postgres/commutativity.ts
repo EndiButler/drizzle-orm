@@ -208,6 +208,28 @@ class PostgresCommutativity extends AbstractCommutativity<
 					ancestors: [],
 				}),
 			},
+			// A partitioning change rewrites the whole table, so it conflicts with everything that
+			// touches the table or anything inside it.
+			recreate_partitioned_table: {
+				conflicts: [
+					'create_table',
+					'drop_table',
+					'rename_table',
+					'move_table',
+					'add_column',
+					'drop_column',
+					'alter_column',
+					'recreate_column',
+					'rename_column',
+					'alter_rls',
+					'create_index',
+					'recreate_index',
+				],
+				buildInfo: (statement) => ({
+					primary: makeTableTarget(statement.to.schema, statement.to.name),
+					ancestors: [],
+				}),
+			},
 			move_table: {
 				conflicts: ['create_table', 'drop_table', 'rename_table', 'move_table'],
 				buildInfo: (statement) => ({

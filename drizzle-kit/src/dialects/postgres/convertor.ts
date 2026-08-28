@@ -1,5 +1,13 @@
 import { escapeSingleQuotes, type Simplify, wrapWith } from '../../utils';
-import { defaultNameForPK, defaults, defaultToSQL, isDefaultAction, isSerialType, mapSerialToInt } from './grammar';
+import {
+	defaultNameForPK,
+	defaults,
+	defaultToSQL,
+	isDefaultAction,
+	isSerialType,
+	mapSerialToInt,
+	partitionByToSQL,
+} from './grammar';
 import type { JsonStatement } from './statements';
 
 export const convertor = <
@@ -112,7 +120,7 @@ const alterViewConvertor = convertor('alter_view', (st) => {
 });
 
 const createTableConvertor = convertor('create_table', (st) => {
-	const { schema, name, columns, pk, uniques, checks, policies, isRlsEnabled } = st.table;
+	const { schema, name, columns, pk, uniques, checks, policies, isRlsEnabled, partitionBy } = st.table;
 
 	const statements = [] as string[];
 	let statement = '';
@@ -205,7 +213,9 @@ const createTableConvertor = convertor('create_table', (st) => {
 		statement += `\tCONSTRAINT "${check.name}" CHECK (${check.value})`;
 	}
 
-	statement += `\n);`;
+	statement += `\n)`;
+	statement += partitionBy ? ` ${partitionByToSQL(partitionBy)}` : '';
+	statement += `;`;
 	statement += `\n`;
 	statements.push(statement);
 
@@ -232,6 +242,18 @@ const dropTableConvertor = convertor('drop_table', (st) => {
 	return [
 		...droppedPolicies,
 		`DROP TABLE ${tableNameWithSchema};`,
+	];
+});
+
+/**
+ * PostgreSQL has no `ALTER TABLE ... SET PARTITION BY`: switching a table between plain and
+ * partitioned (or changing the partition key) is only reachable by recreating the table.
+ * The statement is emitted verbatim so the destructive step is visible in the migration file.
+ */
+const recreatePartitionedTableConvertor = convertor('recreate_partitioned_table', (st) => {
+	return [
+		...dropTableConvertor.convert({ table: st.from, key: st.key }) as string[],
+		...createTableConvertor.convert({ table: st.to }) as string[],
 	];
 });
 
@@ -1049,6 +1071,7 @@ const convertors = [
 	alterViewConvertor,
 	createTableConvertor,
 	dropTableConvertor,
+	recreatePartitionedTableConvertor,
 	renameTableConvertor,
 	moveTableConvertor,
 	addColumnConvertor,

@@ -16,7 +16,7 @@ import { parseArray, parseExpressionArray } from '../../utils/parse-pgarray';
 import { parse, stringify } from '../../utils/when-json-met-bigint';
 import { hash } from '../common';
 import { escapeForSqlDefault, escapeForTsLiteral, numberForTs, parseParams, unescapeFromSqlDefault } from '../utils';
-import type { Column, DiffEntities, PostgresEntities } from './ddl';
+import type { Column, DiffEntities, PartitionBy, PostgresEntities } from './ddl';
 import type { Import } from './typescript';
 
 export interface SqlType {
@@ -1949,6 +1949,69 @@ export const parseViewDefinition = (value: string | null | undefined): string | 
 
 export const defaultNameForIdentitySequence = (table: string, column: string) => {
 	return `${table}_${column}_seq`;
+};
+
+/**
+ * Renders a partition key into the canonical `PARTITION BY <strategy> (<key>)` clause.
+ * Column references are quoted; expressions are emitted verbatim, wrapped in parentheses
+ * to match the shape `pg_get_partkeydef()` returns.
+ */
+/**
+ * Parses the canonical form returned by `pg_get_partkeydef()`, e.g. `RANGE (created_at)` or
+ * `RANGE ((created_at)::date)`, into the structured partition key stored in the DDL.
+ *
+ * Comparing structure rather than text is what keeps `pull` -> `generate` a no-op: the database
+ * renders `RANGE (created_at)` while the schema renders `RANGE ("created_at")`.
+ */
+export const partitionKeyFromSQL = (definition: string | null): PartitionBy => {
+	if (!definition) return null;
+
+	const match = definition.match(/^\s*(RANGE|LIST|HASH)\s*\((.*)\)\s*$/is);
+	if (!match) return null;
+
+	const strategy = match[1]!.toUpperCase() as 'RANGE' | 'LIST' | 'HASH';
+
+	const parts: string[] = [];
+	let depth = 0;
+	let quoted = false;
+	let current = '';
+
+	for (const char of match[2]!) {
+		if (char === '"') quoted = !quoted;
+		if (!quoted && char === '(') depth += 1;
+		if (!quoted && char === ')') depth -= 1;
+
+		if (char === ',' && depth === 0 && !quoted) {
+			parts.push(current);
+			current = '';
+			continue;
+		}
+		current += char;
+	}
+	parts.push(current);
+
+	const columns = parts.map((it) => it.trim()).filter((it) => it.length > 0).map((value) => {
+		const unquoted = value.match(/^"((?:[^"]|"")*)"$/);
+		if (unquoted) return { value: unquoted[1]!.replaceAll('""', '"'), isExpression: false };
+
+		// A bare identifier is a column reference; anything else (casts, function calls, an
+		// explicit opclass) round-trips as an expression.
+		if (/^[a-z_][\w$]*$/.test(value)) return { value, isExpression: false };
+
+		return { value, isExpression: true };
+	});
+
+	return columns.length > 0 ? { strategy, columns } : null;
+};
+
+export const partitionByToSQL = (partitionBy: PartitionBy) => {
+	if (!partitionBy) return '';
+
+	const columns = partitionBy.columns.map((it) => {
+		return it.isExpression ? it.value : `"${it.value}"`;
+	}).join(', ');
+
+	return `PARTITION BY ${partitionBy.strategy} (${columns})`;
 };
 
 export const defaultNameForPK = (table: string) => {

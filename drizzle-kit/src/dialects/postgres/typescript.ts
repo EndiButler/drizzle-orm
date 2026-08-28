@@ -13,6 +13,7 @@ import type {
 	Column,
 	ForeignKey,
 	Index,
+	PartitionBy,
 	Policy,
 	PostgresDDL,
 	PrimaryKey,
@@ -259,7 +260,10 @@ export const ddlToTypeScript = (
 	for (const x of entities) {
 		if (x.entityType === 'schemas' && x.name !== 'public') imports.add('pgSchema');
 		if (x.entityType === 'enums' && x.schema === 'public') imports.add('pgEnum');
-		if (x.entityType === 'tables') imports.add(tableFn);
+		if (x.entityType === 'tables') {
+			imports.add(tableFn);
+			if (x.partitionBy) imports.add('partitionBy');
+		}
 
 		if (x.entityType === 'indexes') {
 			if (x.isUnique) imports.add('uniqueIndex');
@@ -382,7 +386,8 @@ export const ddlToTypeScript = (
 			|| table.policies.length > 0
 			|| (table.pk && table.pk.columns.length > 1)
 			|| table.uniques.length > 0
-			|| table.checks.length > 0;
+			|| table.checks.length > 0
+			|| table.partitionBy !== null;
 
 		if (hasCallback) {
 			statement += ', ';
@@ -394,6 +399,7 @@ export const ddlToTypeScript = (
 			statement += createTableUniques(table.uniques, casing);
 			statement += createTablePolicies(table.policies, casing, rolesNameToTsKey);
 			statement += createTableChecks(table.checks, casing);
+			statement += createTablePartitionBy(table.partitionBy, casing);
 			statement += ']';
 		}
 		statement += ');';
@@ -689,6 +695,16 @@ const createTableIndexes = (tableName: string, idxs: Index[], casing: Casing): s
 	});
 
 	return statement;
+};
+
+const createTablePartitionBy = (partitionBy: PartitionBy, casing: Casing): string => {
+	if (!partitionBy) return '';
+
+	const columns = partitionBy.columns.map((it) => {
+		return it.isExpression ? `sql\`${it.value}\`` : `table.${withCasing(it.value, casing)}`;
+	}).join(', ');
+
+	return `\tpartitionBy.${partitionBy.strategy.toLowerCase()}(${columns}),\n`;
 };
 
 const createTablePK = (it: PrimaryKey, casing: Casing): string => {

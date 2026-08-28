@@ -302,11 +302,23 @@ export const fromDrizzleSchema = (
 		const isRlsEnabled = config.enableRLS || config.policies.length > 0
 			|| res.policies.some((x) => x.schema === schema && x.table === config.name);
 
+		const partitionBy = config.partitionBy
+			? {
+				strategy: config.partitionBy.strategy.toUpperCase() as 'RANGE' | 'LIST' | 'HASH',
+				columns: config.partitionBy.columns.map((column) => {
+					return is(column, SQL)
+						? { value: dialect.sqlToQuery(column, 'indexes').sql, isExpression: true }
+						: { value: (column as { name: string }).name, isExpression: false };
+				}),
+			}
+			: null;
+
 		return {
 			entityType: 'tables',
 			schema,
 			name: config.name,
 			isRlsEnabled,
+			partitionBy,
 		} satisfies PostgresEntities['tables'];
 	});
 

@@ -28,6 +28,7 @@ import {
 	isSystemNamespace,
 	parseOnType,
 	parseViewDefinition,
+	partitionKeyFromSQL,
 	stringFromDatabaseIdentityProperty as parseIdentityProperty,
 	wrapRecord,
 } from './grammar';
@@ -171,6 +172,8 @@ export const fromDatabase = async (
 		name: string;
 		/* r - table, p - partitioned table, v - view, m - materialized view */
 		kind: 'r' | 'p' | 'v' | 'm';
+		isPartition: boolean;
+		partitionKey: string | null;
 		accessMethod: number | string;
 		options: string[] | null;
 		rlsEnabled: boolean;
@@ -186,6 +189,12 @@ export const fromDatabase = async (
 				nspname as "schema",
 				relname AS "name",
 				relkind::text AS "kind",
+				relispartition AS "isPartition",
+				CASE
+					WHEN relkind OPERATOR(pg_catalog.=) \'p\'
+						THEN pg_catalog.pg_get_partkeydef(pg_class.oid)
+					ELSE null
+				END as "partitionKey",
 				relam as "accessMethod",
 				reloptions::text[] as "options",
 				reltablespace as "tablespaceid",
@@ -218,7 +227,12 @@ export const fromDatabase = async (
 
 	const filteredTables = tablesList.filter((it) => {
 		it.schema = trimChar(it.schema, '"'); // when camel case name e.x. mySchema -> it gets wrapped to "mySchema"
-		return it.kind === 'r' || it.kind === 'p';
+		if (it.kind !== 'r' && it.kind !== 'p') return false;
+
+		// Leaf partitions are storage of their parent, not schema objects of their own. Pulling them
+		// as standalone tables makes `generate` emit CREATE TABLE for every partition and `push` emit
+		// DROP TABLE for every partition the schema file does not know about.
+		return !it.isPartition;
 	});
 
 	const filteredTableIds = filteredTables.map((it) => it.oid);
@@ -234,6 +248,7 @@ export const fromDatabase = async (
 			schema: trimChar(table.schema, "'"),
 			name: table.name,
 			isRlsEnabled: table.rlsEnabled,
+			partitionBy: partitionKeyFromSQL(table.partitionKey),
 		});
 	}
 	progressCallback('tables', tables.length, 'done');

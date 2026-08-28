@@ -61,6 +61,7 @@ export const upToV8 = (
 			schema,
 			name: table.name,
 			isRlsEnabled: isRlsEnabled,
+			partitionBy: null, // partitioning was not modelled before this version
 		});
 
 		for (const column of Object.values(table.columns)) {

@@ -27,6 +27,7 @@ import {
 	isSystemNamespace,
 	parseOnType,
 	parseViewDefinition,
+	partitionKeyFromSQL,
 	stringFromDatabaseIdentityProperty as parseIdentityProperty,
 	wrapRecord,
 } from './grammar';
@@ -163,6 +164,8 @@ export const fromDatabase = async (
 		name: string;
 		/* r - table, p - partitioned table, v - view, m - materialized view */
 		kind: 'r' | 'p' | 'v' | 'm';
+		isPartition: boolean;
+		partitionKey: string | null;
 		accessMethod: string;
 		options: string[] | null;
 		rlsEnabled: boolean;
@@ -177,6 +180,12 @@ export const fromDatabase = async (
                     nspname as "schema",
                     relname AS "name",
                     relkind::text AS "kind",
+                    relispartition AS "isPartition",
+                    CASE
+                        WHEN relkind OPERATOR(pg_catalog.=) 'p'
+                            THEN pg_catalog.pg_get_partkeydef(pg_class.oid)
+                        ELSE null
+                    END AS "partitionKey",
                     relam as "accessMethod",
                     reloptions::text[] as "options",
                     reltablespace as "tablespaceid",
@@ -208,6 +217,8 @@ export const fromDatabase = async (
 		if (!((it.kind === 'r' || it.kind === 'p') && filter({ type: 'table', schema: it.schema, name: it.name }))) {
 			return false;
 		}
+		// leaf partitions are storage of their parent, not schema objects of their own
+		if (it.isPartition) return false;
 		it.schema = trimChar(it.schema, '"'); // when camel case name e.x. mySchema -> it gets wrapped to "mySchema"
 		return true;
 	});
@@ -225,6 +236,7 @@ export const fromDatabase = async (
 			schema: trimChar(table.schema, "'"),
 			name: table.name,
 			isRlsEnabled: table.rlsEnabled,
+			partitionBy: partitionKeyFromSQL(table.partitionKey),
 		});
 	}
 

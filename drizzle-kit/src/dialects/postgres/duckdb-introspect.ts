@@ -182,6 +182,7 @@ export const fromDatabase = async (
 			schema: trimChar(table.schema, "'"),
 			name: table.name,
 			isRlsEnabled: false,
+			partitionBy: null, // DuckDB has no PostgreSQL-style declarative partitioning
 		});
 	}
 

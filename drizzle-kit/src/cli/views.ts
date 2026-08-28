@@ -1029,6 +1029,34 @@ export const postgresSchemaError = (error: PostgresSchemaError): string => {
 		);
 	}
 
+	if (error.type === 'partition_by_duplicate') {
+		const { schema, table } = error;
+		const tableName = chalk.underline.blue(`"${schema}"."${table}"`);
+		return withStyle.errorWarning(
+			`Table ${tableName} declares partitionBy more than once, a table can only have one partition key`,
+		);
+	}
+
+	if (error.type === 'partition_key_not_in_primary_key') {
+		const { schema, table, constraint, constraintType, missing } = error;
+		const tableName = chalk.underline.blue(`"${schema}"."${table}"`);
+		const constraintName = chalk.underline.blue(`'${constraint}'`);
+		const columns = chalk.underline.blue(missing.map((it) => `"${it}"`).join(', '));
+		return withStyle.errorWarning(
+			`The ${constraintType} ${constraintName} on partitioned table ${tableName} does not contain the partition key ${columns}. `
+				+ `PostgreSQL requires every unique constraint of a partitioned table to include the full partition key`,
+		);
+	}
+
+	if (error.type === 'partition_key_column_missing') {
+		const { schema, table, column } = error;
+		const tableName = chalk.underline.blue(`"${schema}"."${table}"`);
+		const columnName = chalk.underline.blue(`"${column}"`);
+		return withStyle.errorWarning(
+			`The partition key of ${tableName} references column ${columnName}, which does not exist on that table`,
+		);
+	}
+
 	assertUnreachable(error);
 };
 

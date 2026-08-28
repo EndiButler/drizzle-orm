@@ -28,6 +28,13 @@ export interface JsonDropTable {
 	key: string;
 }
 
+export interface JsonRecreatePartitionedTable {
+	type: 'recreate_partitioned_table';
+	from: Table;
+	to: Table;
+	key: string;
+}
+
 export interface JsonRenameTable {
 	type: 'rename_table';
 	schema: string;
@@ -443,7 +450,8 @@ export type JsonStatement =
 	| JsonRenameView
 	| JsonDropValueFromEnum
 	| JsonAlterCheck
-	| JsonRecreateIndex;
+	| JsonRecreateIndex
+	| JsonRecreatePartitionedTable;
 
 export const prepareStatement = <
 	TType extends JsonStatement['type'],
