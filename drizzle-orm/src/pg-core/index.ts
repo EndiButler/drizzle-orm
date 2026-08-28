@@ -7,6 +7,7 @@ export * from './columns/index.ts';
 export * from './dialect.ts';
 export * from './foreign-keys.ts';
 export * from './indexes.ts';
+export * from './partitions.ts';
 export * from './policies.ts';
 export * from './primary-keys.ts';
 export * from './query-builders/index.ts';

@@ -11,6 +11,7 @@ import type { PgCodecs } from './codecs.ts';
 import { type ForeignKey, ForeignKeyBuilder } from './foreign-keys.ts';
 import type { Index } from './indexes.ts';
 import { IndexBuilder } from './indexes.ts';
+import { type PgPartitionBy, PgPartitionByBuilder } from './partitions.ts';
 import { PgPolicy } from './policies.ts';
 import { type PrimaryKey, PrimaryKeyBuilder } from './primary-keys.ts';
 import { type UniqueConstraint, UniqueConstraintBuilder } from './unique-constraint.ts';
@@ -28,6 +29,7 @@ export function getTableConfig<TTable extends PgTable>(table: TTable) {
 	const name = table[Table.Symbol.Name];
 	const schema = table[Table.Symbol.Schema];
 	const policies: PgPolicy[] = [];
+	let partitionBy: PgPartitionBy | undefined;
 	const enableRLS: boolean = table[PgTable.Symbol.EnableRLS];
 
 	const extraConfigBuilder = table[PgTable.Symbol.ExtraConfigBuilder];
@@ -46,6 +48,8 @@ export function getTableConfig<TTable extends PgTable>(table: TTable) {
 				primaryKeys.push(builder.build(table));
 			} else if (is(builder, ForeignKeyBuilder)) {
 				foreignKeys.push(builder.build(table));
+			} else if (is(builder, PgPartitionByBuilder)) {
+				partitionBy = builder.build(table);
 			} else if (is(builder, PgPolicy)) {
 				policies.push(builder);
 			}
@@ -62,6 +66,7 @@ export function getTableConfig<TTable extends PgTable>(table: TTable) {
 		name,
 		schema,
 		policies,
+		partitionBy,
 		enableRLS,
 	};
 }
